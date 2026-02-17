@@ -178,6 +178,8 @@
         <div class="controls">
             <button id="btn-scrape" onclick="triggerScrape()">Scrape Code</button>
             <button id="btn-analyze" onclick="triggerAnalysis()" class="secondary">Run Analysis</button>
+            <button onclick="downloadReport('html')" class="outline">Download HTML Report</button>
+            <button onclick="downloadReport('csv')" class="outline">Download CSV</button>
             <span class="status-text" id="status-text">Loading...</span>
         </div>
 
@@ -508,6 +510,31 @@
                     document.getElementById('btn-analyze').disabled = false;
                 }
             }, 3000);
+        }
+
+        // --- Reports ---
+        async function downloadReport(format) {
+            try {
+                const res = await fetch(`/api/reports/${format}`);
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({ detail: res.statusText }));
+                    alert('Report error: ' + (err.detail || res.statusText));
+                    return;
+                }
+                const blob = await res.blob();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = format === 'html'
+                    ? 'portland-code-audit-report.html'
+                    : 'portland-code-audit-findings.csv';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            } catch (e) {
+                alert('Error downloading report: ' + e.message);
+            }
         }
 
         // --- Init ---

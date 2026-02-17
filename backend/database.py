@@ -211,7 +211,7 @@ def get_findings(
     severity: Optional[str] = None,
     title_number: Optional[str] = None,
     search: Optional[str] = None,
-    limit: int = 50,
+    limit: Optional[int] = 50,
     offset: int = 0,
 ) -> List[dict]:
     conditions = []
@@ -232,8 +232,7 @@ def get_findings(
 
     where = "WHERE " + " AND ".join(conditions) if conditions else ""
 
-    conn = get_conn()
-    rows = conn.execute(f"""
+    sql = f"""
         SELECT f.* FROM findings f
         {where}
         ORDER BY
@@ -244,8 +243,13 @@ def get_findings(
                 WHEN 'LOW' THEN 3
             END,
             f.created_at DESC
-        LIMIT ? OFFSET ?
-    """, params + [limit, offset]).fetchall()
+    """
+    if limit is not None:
+        sql += " LIMIT ? OFFSET ?"
+        params += [limit, offset]
+
+    conn = get_conn()
+    rows = conn.execute(sql, params).fetchall()
     conn.close()
 
     results = []

@@ -6,12 +6,13 @@ from typing import Optional
 
 from fastapi import FastAPI, BackgroundTasks, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from backend import database
 from backend.scraper import scrape_all, scrape_status
 from backend.analyzer import run_analysis, analysis_status
+from backend.reports import generate_html_report, generate_csv_report
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 
@@ -160,6 +161,45 @@ def get_finding(finding_id: int):
     if not finding:
         raise HTTPException(status_code=404, detail="Finding not found")
     return finding
+
+
+# --- Reports ---
+
+@app.get("/api/reports/html")
+def download_html_report():
+    summary = database.get_findings_summary()
+    findings = database.get_findings(limit=None)
+
+    if not findings:
+        raise HTTPException(status_code=404, detail="No findings available. Run analysis first.")
+
+    html_content = generate_html_report(summary, findings)
+
+    return Response(
+        content=html_content,
+        media_type="text/html",
+        headers={
+            "Content-Disposition": "attachment; filename=portland-code-audit-report.html"
+        },
+    )
+
+
+@app.get("/api/reports/csv")
+def download_csv_report():
+    findings = database.get_findings(limit=None)
+
+    if not findings:
+        raise HTTPException(status_code=404, detail="No findings available. Run analysis first.")
+
+    csv_content = generate_csv_report(findings)
+
+    return Response(
+        content=csv_content,
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": "attachment; filename=portland-code-audit-findings.csv"
+        },
+    )
 
 
 # --- Audit Runs ---
