@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Portland City Code Audit Tool</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+    <style>
+        :root {
+            --primary: #0d9488;
+            --primary-light: #14b8a6;
+            --critical: #dc2626;
+            --high: #ea580c;
+            --medium: #ca8a04;
+            --low: #2563eb;
+            --conflict: #dc2626;
+            --redundancy: #8b5cf6;
+            --ambiguity: #ca8a04;
+            --inconsistency: #ea580c;
+            --streamline: #2563eb;
+        }
+
+        body { background: #f8fafb; }
+
+        header.app-header {
+            background: linear-gradient(135deg, #0d9488, #0f766e);
+            color: white;
+            padding: 1.5rem 2rem;
+            margin-bottom: 0;
+        }
+        header.app-header h1 { color: white; margin: 0; font-size: 1.6rem; }
+        header.app-header p { color: #ccfbf1; margin: 0.25rem 0 0; font-size: 0.9rem; }
+
+        .container { max-width: 1280px; margin: 0 auto; padding: 1rem 2rem; }
+
+        /* Controls bar */
+        .controls {
+            display: flex; gap: 1rem; align-items: center; flex-wrap: wrap;
+            padding: 1rem; background: white; border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.08); margin-bottom: 1.5rem;
+        }
+        .controls button { margin: 0; width: auto; }
+        .controls .status-text { font-size: 0.85rem; color: #666; margin-left: auto; }
+
+        /* Progress bar */
+        .progress-container { width: 100%; display: none; }
+        .progress-container.active { display: block; }
+        .progress-bar {
+            height: 6px; background: #e5e7eb; border-radius: 3px; overflow: hidden;
+            margin-top: 0.5rem;
+        }
+        .progress-bar .fill {
+            height: 100%; background: var(--primary); border-radius: 3px;
+            transition: width 0.3s ease;
+        }
+        .progress-label { font-size: 0.8rem; color: #666; margin-top: 0.25rem; }
+
+        /* Summary cards */
+        .summary-cards {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem; margin-bottom: 1.5rem;
+        }
+        .card {
+            background: white; border-radius: 8px; padding: 1.25rem;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.08); text-align: center;
+        }
+        .card .number { font-size: 2.2rem; font-weight: 700; line-height: 1; }
+        .card .label { font-size: 0.85rem; color: #666; margin-top: 0.25rem; }
+        .card.critical .number { color: var(--critical); }
+        .card.conflict .number { color: var(--conflict); }
+
+        /* Charts */
+        .charts-row {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1.5rem;
+        }
+        .chart-card {
+            background: white; border-radius: 8px; padding: 1.25rem;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+        }
+        .chart-card h3 { font-size: 1rem; margin-bottom: 0.75rem; }
+        .chart-card canvas { max-height: 280px; }
+
+        /* Filters */
+        .filters {
+            display: flex; gap: 1rem; align-items: end; flex-wrap: wrap;
+            padding: 1rem; background: white; border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.08); margin-bottom: 1rem;
+        }
+        .filters label { margin-bottom: 0; }
+        .filters select, .filters input { margin-bottom: 0; padding: 0.4rem 0.6rem; font-size: 0.9rem; }
+        .filter-group { display: flex; flex-direction: column; gap: 0.25rem; }
+        .filter-group label { font-size: 0.8rem; color: #666; font-weight: 600; }
+
+        /* Findings list */
+        .finding-item {
+            background: white; border-radius: 8px; padding: 1rem 1.25rem;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.08); margin-bottom: 0.75rem;
+            cursor: pointer; transition: box-shadow 0.2s;
+            border-left: 4px solid #e5e7eb;
+        }
+        .finding-item:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
+        .finding-item.severity-CRITICAL { border-left-color: var(--critical); }
+        .finding-item.severity-HIGH { border-left-color: var(--high); }
+        .finding-item.severity-MEDIUM { border-left-color: var(--medium); }
+        .finding-item.severity-LOW { border-left-color: var(--low); }
+
+        .finding-header { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+        .finding-title { font-weight: 600; font-size: 1rem; flex: 1; }
+
+        .badge {
+            display: inline-block; padding: 0.15rem 0.5rem; border-radius: 4px;
+            font-size: 0.75rem; font-weight: 600; text-transform: uppercase; color: white;
+        }
+        .badge-CRITICAL { background: var(--critical); }
+        .badge-HIGH { background: var(--high); }
+        .badge-MEDIUM { background: var(--medium); }
+        .badge-LOW { background: var(--low); }
+        .badge-CONFLICT { background: var(--conflict); }
+        .badge-REDUNDANCY { background: var(--redundancy); }
+        .badge-AMBIGUITY { background: var(--ambiguity); }
+        .badge-INCONSISTENCY { background: var(--inconsistency); }
+        .badge-STREAMLINE { background: var(--streamline); }
+
+        .confidence { font-size: 0.8rem; color: #888; }
+
+        .finding-detail { display: none; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #e5e7eb; }
+        .finding-item.expanded .finding-detail { display: block; }
+
+        .finding-description { font-size: 0.95rem; margin-bottom: 1rem; line-height: 1.6; }
+
+        .affected-section {
+            background: #f8fafb; border-radius: 6px; padding: 0.75rem;
+            margin-bottom: 0.5rem; border: 1px solid #e5e7eb;
+        }
+        .affected-section .section-id { font-weight: 600; font-size: 0.85rem; color: var(--primary); }
+        .affected-section .excerpt {
+            font-size: 0.85rem; color: #555; margin-top: 0.25rem;
+            font-style: italic; line-height: 1.5;
+        }
+
+        .recommendation {
+            background: #ecfdf5; border-radius: 6px; padding: 0.75rem;
+            margin-top: 0.75rem; border: 1px solid #a7f3d0;
+        }
+        .recommendation strong { color: #065f46; }
+        .recommendation p { margin: 0.25rem 0 0; font-size: 0.9rem; }
+
+        /* Empty state */
+        .empty-state {
+            text-align: center; padding: 3rem; color: #888;
+        }
+        .empty-state h3 { color: #666; }
+
+        /* Pagination */
+        .pagination {
+            display: flex; justify-content: center; gap: 0.5rem; margin-top: 1rem;
+        }
+        .pagination button { width: auto; padding: 0.4rem 0.8rem; font-size: 0.85rem; }
+
+        footer { text-align: center; padding: 2rem; color: #888; font-size: 0.8rem; }
+
+        @media (max-width: 768px) {
+            .charts-row { grid-template-columns: 1fr; }
+            .controls { flex-direction: column; align-items: stretch; }
+            .controls .status-text { margin-left: 0; }
+        }
+    </style>
+</head>
+<body>
+    <header class="app-header">
+        <h1>Portland City Code Audit Tool</h1>
+        <p>AI-Powered Analysis for Conflicts, Redundancies &amp; Ambiguities</p>
+    </header>
+
+    <div class="container">
+        <!-- Controls -->
+        <div class="controls">
+            <button id="btn-scrape" onclick="triggerScrape()">Scrape Code</button>
+            <button id="btn-analyze" onclick="triggerAnalysis()" class="secondary">Run Analysis</button>
+            <span class="status-text" id="status-text">Loading...</span>
+        </div>
+
+        <!-- Progress bars -->
+        <div class="progress-container" id="scrape-progress">
+            <div class="progress-bar"><div class="fill" id="scrape-fill"></div></div>
+            <div class="progress-label" id="scrape-label"></div>
+        </div>
+        <div class="progress-container" id="analysis-progress">
+            <div class="progress-bar"><div class="fill" id="analysis-fill"></div></div>
+            <div class="progress-label" id="analysis-label"></div>
+        </div>
+
+        <!-- Summary Cards -->
+        <div class="summary-cards" id="summary-cards">
+            <div class="card"><div class="number" id="total-findings">--</div><div class="label">Total Findings</div></div>
+            <div class="card critical"><div class="number" id="critical-high">--</div><div class="label">Critical + High</div></div>
+            <div class="card conflict"><div class="number" id="conflicts">--</div><div class="label">Conflicts</div></div>
+            <div class="card"><div class="number" id="sections-count">--</div><div class="label">Sections Analyzed</div></div>
+        </div>
+
+        <!-- Charts -->
+        <div class="charts-row" id="charts-row" style="display:none;">
+            <div class="chart-card">
+                <h3>Findings by Type</h3>
+                <canvas id="chart-type"></canvas>
+            </div>
+            <div class="chart-card">
+                <h3>Findings by Severity</h3>
+                <canvas id="chart-severity"></canvas>
+            </div>
+        </div>
+
+        <!-- Filters -->
+        <div class="filters">
+            <div class="filter-group">
+                <label>Type</label>
+                <select id="filter-type" onchange="loadFindings()">
+                    <option value="">All Types</option>
+                    <option value="CONFLICT">Conflict</option>
+                    <option value="REDUNDANCY">Redundancy</option>
+                    <option value="AMBIGUITY">Ambiguity</option>
+                    <option value="INCONSISTENCY">Inconsistency</option>
+                    <option value="STREAMLINE">Streamline</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <label>Severity</label>
+                <select id="filter-severity" onchange="loadFindings()">
+                    <option value="">All Severities</option>
+                    <option value="CRITICAL">Critical</option>
+                    <option value="HIGH">High</option>
+                    <option value="MEDIUM">Medium</option>
+                    <option value="LOW">Low</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <label>Search</label>
+                <input type="text" id="filter-search" placeholder="Search findings..." oninput="debounceSearch()">
+            </div>
+        </div>
+
+        <!-- Findings List -->
+        <div id="findings-list"></div>
+
+        <!-- Pagination -->
+        <div class="pagination" id="pagination" style="display:none;">
+            <button onclick="prevPage()" id="btn-prev" disabled>Previous</button>
+            <span id="page-info" style="align-self:center; font-size:0.85rem; color:#666;"></span>
+            <button onclick="nextPage()" id="btn-next">Next</button>
+        </div>
+    </div>
+
+    <footer>
+        Portland City Code Audit Tool &mdash; Demo / Internal Use Only. Data sourced from portland.gov/code.
+    </footer>
+
+    <script>
+        // --- State ---
+        let currentPage = 0;
+        const pageSize = 20;
+        let totalFindings = 0;
+        let searchTimeout = null;
+        let chartType = null;
+        let chartSeverity = null;
+        let scrapePoller = null;
+        let analysisPoller = null;
+
+        // --- Utilities ---
+        function esc(str) {
+            const d = document.createElement('div');
+            d.textContent = str || '';
+            return d.innerHTML;
+        }
+
+        function debounceSearch() {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(() => { currentPage = 0; loadFindings(); }, 400);
+        }
+
+        // --- API Calls ---
+        async function api(path, opts = {}) {
+            const res = await fetch(`/api${path}`, opts);
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({ detail: res.statusText }));
+                throw new Error(err.detail || res.statusText);
+            }
+            return res.json();
+        }
+
+        // --- Load Summary ---
+        async function loadSummary() {
+            try {
+                const summary = await api('/findings/summary');
+                document.getElementById('total-findings').textContent = summary.total_findings || 0;
+
+                const critHigh = (summary.by_severity?.CRITICAL || 0) + (summary.by_severity?.HIGH || 0);
+                document.getElementById('critical-high').textContent = critHigh;
+                document.getElementById('conflicts').textContent = summary.by_type?.CONFLICT || 0;
+                document.getElementById('sections-count').textContent = summary.total_sections || 0;
+                totalFindings = summary.total_findings || 0;
+
+                const run = summary.latest_run;
+                if (run) {
+                    const status = run.status === 'completed'
+                        ? `Last audit: ${new Date(run.completed_at).toLocaleDateString()}`
+                        : `Audit ${run.status}`;
+                    document.getElementById('status-text').textContent =
+                        `${summary.total_sections} sections | ${summary.total_findings} findings | ${status}`;
+                } else {
+                    document.getElementById('status-text').textContent =
+                        `${summary.total_sections} sections scraped`;
+                }
+
+                // Charts
+                if (summary.total_findings > 0) {
+                    document.getElementById('charts-row').style.display = 'grid';
+                    renderCharts(summary);
+                }
+            } catch (e) {
+                document.getElementById('status-text').textContent = 'Ready — scrape code to begin';
+            }
+        }
+
+        // --- Charts ---
+        function renderCharts(summary) {
+            const typeLabels = ['CONFLICT', 'REDUNDANCY', 'AMBIGUITY', 'INCONSISTENCY', 'STREAMLINE'];
+            const typeColors = ['#dc2626', '#8b5cf6', '#ca8a04', '#ea580c', '#2563eb'];
+            const typeData = typeLabels.map(l => summary.by_type?.[l] || 0);
+
+            if (chartType) chartType.destroy();
+            chartType = new Chart(document.getElementById('chart-type'), {
+                type: 'doughnut',
+                data: {
+                    labels: typeLabels.map(l => l.charAt(0) + l.slice(1).toLowerCase()),
+                    datasets: [{ data: typeData, backgroundColor: typeColors }]
+                },
+                options: { responsive: true, plugins: { legend: { position: 'bottom' } } }
+            });
+
+            const sevLabels = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
+            const sevColors = ['#dc2626', '#ea580c', '#ca8a04', '#2563eb'];
+            const sevData = sevLabels.map(l => summary.by_severity?.[l] || 0);
+
+            if (chartSeverity) chartSeverity.destroy();
+            chartSeverity = new Chart(document.getElementById('chart-severity'), {
+                type: 'bar',
+                data: {
+                    labels: sevLabels.map(l => l.charAt(0) + l.slice(1).toLowerCase()),
+                    datasets: [{ data: sevData, backgroundColor: sevColors }]
+                },
+                options: {
+                    responsive: true, indexAxis: 'y',
+                    plugins: { legend: { display: false } },
+                    scales: { x: { beginAtZero: true, ticks: { stepSize: 1 } } }
+                }
+            });
+        }
+
+        // --- Load Findings ---
+        async function loadFindings() {
+            const type = document.getElementById('filter-type').value;
+            const severity = document.getElementById('filter-severity').value;
+            const search = document.getElementById('filter-search').value;
+
+            let query = `?limit=${pageSize}&offset=${currentPage * pageSize}`;
+            if (type) query += `&type=${type}`;
+            if (severity) query += `&severity=${severity}`;
+            if (search) query += `&search=${encodeURIComponent(search)}`;
+
+            try {
+                const findings = await api(`/findings${query}`);
+                renderFindings(findings);
+
+                // Pagination
+                const pagEl = document.getElementById('pagination');
+                if (totalFindings > pageSize) {
+                    pagEl.style.display = 'flex';
+                    document.getElementById('btn-prev').disabled = currentPage === 0;
+                    document.getElementById('btn-next').disabled = findings.length < pageSize;
+                    const totalPages = Math.ceil(totalFindings / pageSize);
+                    document.getElementById('page-info').textContent = `Page ${currentPage + 1} of ${totalPages}`;
+                } else {
+                    pagEl.style.display = 'none';
+                }
+            } catch (e) {
+                document.getElementById('findings-list').innerHTML =
+                    '<div class="empty-state"><h3>No findings yet</h3><p>Scrape the code and run an analysis to get started.</p></div>';
+            }
+        }
+
+        function renderFindings(findings) {
+            const container = document.getElementById('findings-list');
+            if (!findings.length) {
+                container.innerHTML = '<div class="empty-state"><h3>No findings match your filters</h3><p>Try adjusting the filters above.</p></div>';
+                return;
+            }
+
+            container.innerHTML = findings.map(f => {
+                const sections = Array.isArray(f.affected_sections) ? f.affected_sections : [];
+                return `
+                <div class="finding-item severity-${esc(f.severity)}" onclick="this.classList.toggle('expanded')">
+                    <div class="finding-header">
+                        <span class="badge badge-${esc(f.severity)}">${esc(f.severity)}</span>
+                        <span class="badge badge-${esc(f.type)}">${esc(f.type)}</span>
+                        <span class="finding-title">${esc(f.title)}</span>
+                        <span class="confidence">${Math.round((f.confidence || 0) * 100)}% confidence</span>
+                    </div>
+                    <div class="finding-detail">
+                        <div class="finding-description">${esc(f.description)}</div>
+                        <strong style="font-size:0.85rem;">Affected Sections:</strong>
+                        ${sections.map(s => `
+                            <div class="affected-section">
+                                <div class="section-id">${esc(s.section_number)} — ${esc(s.section_name)}</div>
+                                ${s.excerpt ? `<div class="excerpt">"${esc(s.excerpt)}"</div>` : ''}
+                            </div>
+                        `).join('')}
+                        ${f.recommendation ? `
+                            <div class="recommendation">
+                                <strong>Recommendation</strong>
+                                <p>${esc(f.recommendation)}</p>
+                            </div>
+                        ` : ''}
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        function prevPage() { if (currentPage > 0) { currentPage--; loadFindings(); } }
+        function nextPage() { currentPage++; loadFindings(); }
+
+        // --- Scraping ---
+        async function triggerScrape() {
+            try {
+                document.getElementById('btn-scrape').disabled = true;
+                await api('/scrape', { method: 'POST' });
+                startScrapePolling();
+            } catch (e) {
+                alert('Error: ' + e.message);
+                document.getElementById('btn-scrape').disabled = false;
+            }
+        }
+
+        function startScrapePolling() {
+            const container = document.getElementById('scrape-progress');
+            container.classList.add('active');
+            scrapePoller = setInterval(async () => {
+                try {
+                    const s = await api('/scrape/status');
+                    const pct = s.total_titles > 0 ? (s.titles_completed / s.total_titles * 100) : 0;
+                    document.getElementById('scrape-fill').style.width = pct + '%';
+                    document.getElementById('scrape-label').textContent =
+                        s.running ? `Scraping: ${s.current_title} (${s.titles_completed}/${s.total_titles} titles, ${s.sections_found} sections)` :
+                        `Scraping complete — ${s.sections_found} sections found`;
+
+                    if (!s.running) {
+                        clearInterval(scrapePoller);
+                        document.getElementById('btn-scrape').disabled = false;
+                        setTimeout(() => { container.classList.remove('active'); }, 3000);
+                        loadSummary();
+                    }
+                } catch (e) {
+                    clearInterval(scrapePoller);
+                    document.getElementById('btn-scrape').disabled = false;
+                }
+            }, 2000);
+        }
+
+        // --- Analysis ---
+        async function triggerAnalysis() {
+            try {
+                document.getElementById('btn-analyze').disabled = true;
+                await api('/analyze', { method: 'POST' });
+                startAnalysisPolling();
+            } catch (e) {
+                alert('Error: ' + e.message);
+                document.getElementById('btn-analyze').disabled = false;
+            }
+        }
+
+        function startAnalysisPolling() {
+            const container = document.getElementById('analysis-progress');
+            container.classList.add('active');
+            analysisPoller = setInterval(async () => {
+                try {
+                    const s = await api('/analyze/status');
+                    const pct = s.total_clusters > 0 ? (s.clusters_completed / s.total_clusters * 100) : 0;
+                    document.getElementById('analysis-fill').style.width = pct + '%';
+                    document.getElementById('analysis-label').textContent =
+                        s.running ? `Analyzing: ${s.current_cluster} (${s.clusters_completed}/${s.total_clusters} clusters, ${s.findings_so_far} findings)` :
+                        `Analysis complete — ${s.findings_so_far} findings`;
+
+                    // Refresh findings in real-time
+                    if (s.running && s.findings_so_far > 0) {
+                        loadSummary();
+                        loadFindings();
+                    }
+
+                    if (!s.running) {
+                        clearInterval(analysisPoller);
+                        document.getElementById('btn-analyze').disabled = false;
+                        setTimeout(() => { container.classList.remove('active'); }, 3000);
+                        loadSummary();
+                        loadFindings();
+                    }
+                } catch (e) {
+                    clearInterval(analysisPoller);
+                    document.getElementById('btn-analyze').disabled = false;
+                }
+            }, 3000);
+        }
+
+        // --- Init ---
+        document.addEventListener('DOMContentLoaded', () => {
+            loadSummary();
+            loadFindings();
+        });
+    </script>
+</body>
+</html>
