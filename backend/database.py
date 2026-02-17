@@ -1,11 +1,15 @@
 """SQLite database for Portland Code Audit Tool."""
 import json
+import os
 import sqlite3
 from datetime import datetime
 from pathlib import Path
 from typing import Optional, List, Dict
 
-DB_PATH = Path(__file__).parent.parent / "data" / "audit.db"
+if os.environ.get("RENDER"):
+    DB_PATH = Path("/tmp/audit.db")
+else:
+    DB_PATH = Path(__file__).parent.parent / "data" / "audit.db"
 
 
 def get_conn() -> sqlite3.Connection:
